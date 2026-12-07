@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using CUE4Parse.UE4.Versions;
 using UnrealAssetScout.Export;
+using UnrealAssetScout.Export.Processors;
 using UnrealAssetScout.Logging;
 using UnrealAssetScout.References;
 using UnrealAssetScout.TypeFiltering;
@@ -65,6 +66,8 @@ internal static class ConfigOptionsSupport
             exportOptions.NoSkipTypes,
             exportOptions.ScriptBytecode,
             exportOptions.AnimationCompressionSummary,
+            exportOptions.MaterialShaderDiagnostic,
+            exportOptions.CdoPropertyDiagnostic,
             exportOptions.Output,
             exportOptions.Verbose,
             exportOptions.CompactProgress,
@@ -146,6 +149,10 @@ internal static class ConfigOptionsSupport
             ScriptBytecode = isExportCommand && parseResult.GetValue(exportOptions.ScriptBytecode),
             AnimationCompressionSummarySelection = isExportCommand
                 ? parseResult.GetValue(exportOptions.AnimationCompressionSummary)?.FullName : null,
+            MaterialShaderDiagnosticSelection = isExportCommand
+                ? parseResult.GetValue(exportOptions.MaterialShaderDiagnostic)?.FullName : null,
+            CdoPropertyDiagnosticSelection = isExportCommand
+                ? parseResult.GetValue(exportOptions.CdoPropertyDiagnostic)?.FullName : null,
             Rebuild = isExportCommand && parseResult.GetValue(exportOptions.Rebuild),
             DryRun = isExportCommand && parseResult.GetValue(exportOptions.DryRun),
             AcceptToolVersion = isExportCommand && parseResult.GetValue(exportOptions.AcceptToolVersion),
@@ -188,6 +195,39 @@ internal static class ConfigOptionsSupport
         if (isExportCommand)
         {
             options.Mode = parseResult.GetRequiredValue(exportOptions.Mode);
+            if (options.CdoPropertyDiagnosticSelection is not null)
+            {
+                if (options.Mode != ExportMode.Json || options.DryRun || options.Rebuild || options.AcceptToolVersion ||
+                    options.MaterialShaderDiagnosticSelection is not null || options.AnimationCompressionSummarySelection is not null ||
+                    options.ScriptBytecode || parseResult.GetResult(rootOptions.Filter) is not null || options.TypeFilterExpression is not null)
+                {
+                    AppLog.Error("CDO property diagnostic requires export json with its exact package/CDO selection; filters and other diagnostics are not supported.");
+                    return new ParseArgsResult(null, 1);
+                }
+                try { CdoPropertyDiagnostic.ReadSelection(options.CdoPropertyDiagnosticSelection); }
+                catch (Exception error)
+                {
+                    AppLog.Error("Invalid CDO property diagnostic selection: {Message}", error.Message);
+                    return new ParseArgsResult(null, 1);
+                }
+            }
+            if (options.MaterialShaderDiagnosticSelection is not null &&
+                (options.Mode != ExportMode.Json || options.DryRun || options.Rebuild || options.AcceptToolVersion ||
+                 options.AnimationCompressionSummarySelection is not null || options.ScriptBytecode ||
+                 parseResult.GetResult(rootOptions.Filter) is not null || options.TypeFilterExpression is not null))
+            {
+                AppLog.Error("Material shader diagnostic requires export json with an exact selection; filters, other diagnostics and incremental/rebuild flags are not supported.");
+                return new ParseArgsResult(null, 1);
+            }
+            if (options.MaterialShaderDiagnosticSelection is not null)
+            {
+                try { MaterialShaderDiagnostic.ReadSelection(options.MaterialShaderDiagnosticSelection); }
+                catch (Exception error)
+                {
+                    AppLog.Error("Invalid Material shader diagnostic selection: {Message}", error.Message);
+                    return new ParseArgsResult(null, 1);
+                }
+            }
             if (options.AnimationCompressionSummarySelection is not null &&
                 (options.Mode != ExportMode.Json || options.DryRun || options.Rebuild || options.AcceptToolVersion))
             {
@@ -318,6 +358,10 @@ internal static class ConfigOptionsSupport
         var scriptBytecode = ConfigOptionFactory.CreateBoolOption("--script-bytecode", "-b", "export json: Serialize script bytecode into JSON output. Ignored for other export modes.");
         var animationCompressionSummary = ConfigOptionFactory.CreateExistingFileOption(
             "--animation-compression-summary", "export json diagnostic only: JSON selection with source_objects; summarize original per-track headers without decoding/exporting animation.");
+        var cdoPropertyDiagnostic = ConfigOptionFactory.CreateExistingFileOption(
+            "--cdo-property-diagnostic", "export json diagnostic only: one exact package/CDO and selected fields; preserve original unversioned header/tag states without default inference.");
+        var materialShaderDiagnostic = ConfigOptionFactory.CreateExistingFileOption(
+            "--material-shader-diagnostic", "export json diagnostic only: explicit exact Material package selection; read shader maps with parse state and raw preshader evidence.");
         var assetFormat = new Option<ConversionAssetFormat>("--asset-format")
         {
             Description = "export models/animations: Conversion artifact family: UEFormat or ActorX. Ignored for other export modes."
@@ -336,6 +380,8 @@ internal static class ConfigOptionsSupport
             noSkipTypes,
             scriptBytecode,
             animationCompressionSummary,
+            materialShaderDiagnostic,
+            cdoPropertyDiagnostic,
             output,
             ConfigOptionFactory.CreateBoolOption("--verbose", "-v", "export: Print skipped files in the log"),
             ConfigOptionFactory.CreateBoolOption("--compact", "-c", "export: Show compact progress and write full logs to a file"),
@@ -439,6 +485,8 @@ internal static class ConfigOptionsSupport
         Option<bool> NoSkipTypes,
         Option<bool> ScriptBytecode,
         Option<FileInfo> AnimationCompressionSummary,
+        Option<FileInfo> MaterialShaderDiagnostic,
+        Option<FileInfo> CdoPropertyDiagnostic,
         Option<string> Output,
         Option<bool> Verbose,
         Option<bool> CompactProgress,

@@ -103,6 +103,11 @@ public static class Program
 
             provider.ReadScriptData = options is { Mode: ExportMode.Json, ScriptBytecode: true } ||
                                       options.ReferenceKindScope is ReferenceKindScope.Bytecode or ReferenceKindScope.All;
+            // Only this explicit, bounded diagnostic reads compiled material
+            // resources. Ordinary exports retain the provider's false default.
+            provider.ReadShaderMaps = options.MaterialShaderDiagnosticSelection is not null;
+            if (options.MaterialShaderDiagnosticSelection is not null)
+                provider.SkipReferencedTextures = true;
 
             if (options.UsmapPath is not null)
             {
@@ -195,6 +200,16 @@ public static class Program
                 }
                 else
                 {
+                    if (options.CdoPropertyDiagnosticSelection is not null)
+                    {
+                        return CdoPropertyDiagnostic.Write(provider,
+                            options.CdoPropertyDiagnosticSelection, options.OutputDirectory!);
+                    }
+                    if (options.MaterialShaderDiagnosticSelection is not null)
+                    {
+                        return MaterialShaderDiagnostic.Write(provider,
+                            options.MaterialShaderDiagnosticSelection, options.OutputDirectory!);
+                    }
                     if (options.AnimationCompressionSummarySelection is not null)
                     {
                         // The provider/mappings are mounted once above. This is
